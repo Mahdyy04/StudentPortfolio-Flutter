@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Suivi des Étudiants - Maquette Mobile</title>
+    <!-- Chargement de Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Importations Firebase (obligatoires pour le boilerplate) -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, onSnapshot, collection, query, setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Variables globales du Canvas
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        window.firebaseDependencies = {
+            initializeApp, getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged, signOut,
+            getFirestore, onSnapshot, collection, query, setLogLevel, doc
+        };
+
+        window.firebaseVars = {
+            appId, firebaseConfig, initialAuthToken
+        };
+    </script>
+    <style>
+        /* Configuration du défilement pour les écrans mobiles */
+        .app-screen {
+            height: 100dvh; /* Utilisation de la hauteur dynamique pour un meilleur support mobile */
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+        }
+
+        /* Styles spécifiques pour le mobile */
+        @media (max-width: 640px) {
+            .app-container {
+                max-width: 100%;
+                box-shadow: none;
+            }
+        }
+        
+        /* Barres de progression pour les compétences */
+        .progress-bar-fill {
+            transition: width 0.5s ease-in-out;
+        }
+
+        /* Style pour les onglets actifs */
+        .tab-active {
+            border-bottom: 3px solid #007AFF; /* Bleu Apple */
+            color: #007AFF;
+        }
+
+        /* Animation de chargement */
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #007AFF;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="bg-gray-100 font-sans antialiased flex justify-center items-center min-h-screen">
+
+    <!-- Conteneur de l'application (Simule un mobile) -->
+    <div id="app-container" class="app-container w-full max-w-sm bg-white shadow-xl rounded-2xl overflow-hidden">
+        <!-- Contenu de l'écran rendu ici -->
+    </div>
+
+    <script>
+        const appContainer = document.getElementById('app-container');
+
+        // --- Données Simuées (Mock Data) ---
+        const mockStudents = [
+            { id: 's1', nom: "Dupont", prenom: "Léa", email: "lea.d@uni.fr", groupe: "G1-DEV", moyenne: 16.5, presenceRate: 98, absences: 2, retards: 1, photoUrl: "https://placehold.co/150x150/007AFF/ffffff?text=LD",
+                notes: [{ matiere: "Algorithmique", note: 18, coef: 3 }, { matiere: "Base de Données", note: 15, coef: 2 }, { matiere: "Web Dev", note: 17, coef: 4 }],
+                competences: [{ name: "JS/React", level: 90 }, { name: "SQL", level: 75 }, { name: "Design UI/UX", level: 50 }],
+                projets: [{ titre: "Plateforme e-commerce", description: "Développement full-stack d'une solution de vente en ligne. Utilisation de MERN.", note: 18 }],
+                recommandations: ["Renforcez vos compétences en Design UI/UX. C'est le moment d'approfondir les wireframes.", "Excellent travail en Web Dev ! Continuez ainsi. Votre engagement est exemplaire."]
+            },
+            { id: 's2', nom: "Bernard", prenom: "Marc", email: "marc.b@uni.fr", groupe: "G1-DEV", moyenne: 12.1, presenceRate: 85, absences: 10, retards: 5, photoUrl: "https://placehold.co/150x150/4CAF50/ffffff?text=MB",
+                notes: [{ matiere: "Algorithmique", note: 10, coef: 3 }, { matiere: "Base de Données", note: 14, coef: 2 }, { matiere: "Web Dev", note: 12, coef: 4 }],
+                competences: [{ name: "JS/React", level: 50 }, { name: "SQL", level: 80 }, { name: "Design UI/UX", level: 40 }],
+                projets: [{ titre: "Jeu 2D avec Canvas", description: "Implémentation d'un jeu de plateforme simple avec gestion des collisions.", note: 12 }],
+                recommandations: ["Taux d'absence élevé : vigilance nécessaire. Veuillez régulariser votre présence.", "Les notes en Algorithmique nécessitent un renforcement. Des heures de tutorat sont suggérées.", "Bonne maîtrise des Bases de Données, continuez sur cette lancée."],
+                
+            },
+            { id: 's3', nom: "Durand", prenom: "Sophie", email: "sophie.d@uni.fr", groupe: "G2-MARK", moyenne: 15.0, presenceRate: 95, absences: 5, retards: 2, photoUrl: "https://placehold.co/150x150/FF9500/ffffff?text=SD",
+                notes: [{ matiere: "Marketing Digital", note: 16, coef: 3 }, { matiere: "Comptabilité", note: 14, coef: 2 }, { matiere: "Communication", note: 15, coef: 4 }],
+                competences: [{ name: "Stratégie", level: 85 }, { name: "SEO", level: 70 }, { name: "Analyse", level: 65 }],
+                projets: [{ titre: "Étude de marché", description: "Analyse du secteur des technologies vertes pour un lancement de produit.", note: 17 }],
+                recommandations: ["Concentrez-vous sur l'amélioration des compétences d'analyse et de reporting.", "Très bon niveau général. Poursuivez vos efforts avec le même dynamisme."]
+            },
+        ];
+
+        // --- État Global de l'Application ---
+        let appState = {
+            view: 'login', // 'login', 'list', 'profile'
+            selectedStudentId: null,
+            isAuthenticated: false,
+            isLoading: true,
+            students: mockStudents,
+            filteredStudents: mockStudents,
+            searchTerm: '',
+            loginError: '',
+            activeProfileTab: 'notes', // 'notes', 'presences', 'projets', 'competences'
+        };
+
+        // --- Fonctions Utilitaires ---
+        function updateState(newState) {
+            appState = { ...appState, ...newState };
+            renderApp();
+        }
+
+        function calculateGeneralAverage(notes) {
+            if (!notes || notes.length === 0) return 0;
+            let totalPoints = 0;
+            let totalCoeff = 0;
+            notes.forEach(n => {
+                totalPoints += n.note * n.coef;
+                totalCoeff += n.coef;
+            });
+            return (totalPoints / totalCoeff).toFixed(1);
+        }
+
+        function getGradeColor(note) {
+            if (note >= 15) return 'text-green-600 bg-green-100';
+            if (note >= 10) return 'text-yellow-600 bg-yellow-100';
+            return 'text-red-600 bg-red-100';
+        }
+        
+        function getPresenceColor(rate) {
+            if (rate >= 95) return 'text-green-600 bg-green-100';
+            if (rate >= 90) return 'text-yellow-600 bg-yellow-100';
+            return 'text-red-600 bg-red-100';
+        }
+
+        // Simule les icônes lucide-react via SVG inline
+        function getIcon(name, size = 'w-6 h-6', extraClasses = 'stroke-current') {
+            const icons = {
+                'mail': `<path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/>`,
+                'lock': `<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>`,
+                'search': `<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>`,
+                'user': `<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>`,
+                'chevronLeft': `<path d="m15 18-6-6 6-6"/>`,
+                'users': `<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>`,
+                'clipboard': `<rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>`,
+                'star': `<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>`,
+                'checkCircle': `<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="M9 11l3 3L22 4"/>`,
+                'calendar': `<rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/>`,
+                'alertTriangle': `<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" x2="12" y1="9" y2="13"/><line x1="12" x2="12.01" y1="17" y2="17"/>`
+            };
+            const svgContent = icons[name] || icons['user']; // Default to user icon
+            return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="${size} ${extraClasses}">
+                        ${svgContent}
+                    </svg>`;
+        }
+
+
+        // --- Gestion de l'Authentification (Écran 1) ---
+
+        function handleLogin(event) {
+            event.preventDefault();
+            const email = document.getElementById('email').value;
+            const password = document.getElementById('password').value;
+
+            // Simple simulation de connexion
+            if (email === 'admin@uni.fr' && password === '1234') {
+                updateState({ isAuthenticated: true, view: 'list', loginError: '' });
+            } else {
+                updateState({ loginError: 'Identifiants invalides.' });
+            }
+        }
+
+        function renderLogin() {
+            return `
+                <div class="app-screen p-8 flex flex-col justify-center items-center bg-gray-50">
+                    <div class="text-center mb-8">
+                        ${getIcon('users', 'w-16 h-16 text-blue-600 mb-2')}
+                        <h1 class="text-3xl font-bold text-gray-800">Bienvenue</h1>
+                        <p class="text-sm text-gray-500">Connectez-vous pour suivre vos étudiants.</p>
+                    </div>
+
+                    <form id="login-form" class="w-full space-y-4">
+                        <!-- Champ E-mail -->
+                        <div class="relative">
+                            <input type="email" id="email" placeholder="E-mail" class="w-full p-4 pl-12 border border-gray-300 rounded-xl focus:ring-blue-500 focus:border-blue-500" required value="admin@uni.fr">
+                            <div class="absolute inset-y-0 left-0 flex items-center pl-4 text-gray-400">${getIcon('mail', 'w-5 h-5')}</div>
+                        </div>
+                        
+                        <!-- Champ Mot de passe -->
+                        <div class="relative">
+                            <input type="password" id="password" placeholder="Mot de passe" class="w-full p-4 pl-12 border border-gray-300 rounded-xl focus:ring-blue-500 focus:border-blue-500" required value="1234">
+                            <div class="absolute inset-y-0 left-0 flex items-center pl-4 text-gray-400">${getIcon('lock', 'w-5 h-5')}</div>
+                        </div>
+
+                        ${appState.loginError ? `<p class="text-red-500 text-center text-sm">${appState.loginError}</p>` : ''}
+
+                        <!-- Bouton Se connecter -->
+                        <button type="submit" class="w-full bg-blue-600 text-white p-4 rounded-xl font-semibold hover:bg-blue-700 transition duration-150 shadow-lg shadow-blue-200">
+                            Se connecter
+                        </button>
+                        
+                        <!-- Mot de passe oublié -->
+                        <button type="button" class="w-full text-blue-500 text-sm py-2 hover:text-blue-700 transition duration-150">
+                            Mot de passe oublié ?
+                        </button>
+                    </form>
+                </div>
+            `;
+        }
+
+
+        // --- Gestion de la Liste des Étudiants (Écran 2) ---
+
+        function handleSearch(event) {
+            const searchTerm = event.target.value.toLowerCase();
+            const filtered = mockStudents.filter(student => 
+                student.nom.toLowerCase().includes(searchTerm) || 
+                student.groupe.toLowerCase().includes(searchTerm) ||
+                student.prenom.toLowerCase().includes(searchTerm)
+            );
+            updateState({ searchTerm, filteredStudents: filtered });
+        }
+
+        function renderStudentItem(student) {
+            const avgColorClass = getGradeColor(student.moyenne).replace('text-', 'text-'); // Garder text-*
+            const presenceColorClass = getPresenceColor(student.presenceRate).replace('text-', 'text-'); // Garder text-*
+            
+            return `
+                <div onclick="updateState({ view: 'profile', selectedStudentId: '${student.id}' })" 
+                     class="flex items-center p-4 bg-white rounded-xl shadow-sm hover:shadow-md transition duration-150 active:scale-[0.99] cursor-pointer border-l-4 border-blue-500">
+                    
+                    <!-- Photo de profil -->
+                    <img src="${student.photoUrl}" onerror="this.onerror=null; this.src='https://placehold.co/50x50/3498db/ffffff?text=${student.prenom[0]}${student.nom[0]}';" 
+                         class="w-12 h-12 rounded-full object-cover mr-4">
+                    
+                    <div class="flex-grow">
+                        <!-- Nom et Prénom -->
+                        <p class="font-semibold text-gray-800">${student.prenom} ${student.nom}</p>
+                        <!-- Groupe -->
+                        <p class="text-xs text-gray-500">${student.groupe}</p>
+                    </div>
+                    
+                    <!-- Résumé Rapide -->
+                    <div class="text-right space-y-1">
+                        <div class="flex items-center justify-end">
+                            <span class="text-xs font-medium mr-1 text-gray-500">Moy:</span>
+                            <span class="font-bold text-sm px-2 py-0.5 rounded-full ${avgColorClass.replace('text-', 'text-')}" style="background-color: ${avgColorClass.replace('text-', 'bg-').split('bg-')[1].replace('-600', '-100')}">
+                                ${student.moyenne}
+                            </span>
+                        </div>
+                        <div class="flex items-center justify-end">
+                            <span class="text-xs font-medium mr-1 text-gray-500">Prés:</span>
+                            <span class="font-bold text-sm px-2 py-0.5 rounded-full ${presenceColorClass.replace('text-', 'text-')}" style="background-color: ${presenceColorClass.replace('text-', 'bg-').split('bg-')[1].replace('-600', '-100')}">
+                                ${student.presenceRate}%
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderList() {
+            const studentItems = appState.filteredStudents.map(renderStudentItem).join('');
+
+            return `
+                <div class="app-screen">
+                    <!-- En-tête -->
+                    <header class="sticky top-0 bg-white p-4 border-b border-gray-200 z-10 shadow-sm">
+                        <h1 class="text-2xl font-bold text-gray-800">Suivi des étudiants</h1>
+                        <!-- Barre de recherche -->
+                        <div class="relative mt-3">
+                            <input type="text" id="search-input" placeholder="Rechercher par nom ou groupe..." 
+                                   class="w-full p-3 pl-10 border border-gray-200 rounded-xl bg-gray-50 focus:ring-blue-500 focus:border-blue-500"
+                                   oninput="handleSearch(event)" value="${appState.searchTerm}">
+                            <div class="absolute inset-y-0 left-0 flex items-center pl-3 text-gray-400">${getIcon('search', 'w-5 h-5')}</div>
+                        </div>
+                    </header>
+
+                    <!-- Liste des étudiants -->
+                    <div id="student-list" class="p-4 space-y-3">
+                        ${studentItems.length > 0 ? studentItems : 
+                            `<p class="text-center text-gray-500 py-10">Aucun étudiant trouvé pour "${appState.searchTerm}".</p>`
+                        }
+                    </div>
+
+                    <!-- Actualisation : Simulé ici, Firestore gère l'actualisation automatique -->
+                    <div class="p-4 text-center text-xs text-gray-400">
+                        Données actualisées en temps réel (via simulation Firestore).
+                    </div>
+                </div>
+            `;
+        }
+
+
+        // --- Gestion du Profil Étudiant (Écran 3) ---
+
+        function handleTabChange(tab) {
+            updateState({ activeProfileTab: tab });
+        }
+
+        function renderProfile() {
+            const student = appState.students.find(s => s.id === appState.selectedStudentId);
+            if (!student) {
+                return `<div class="p-4 text-center">Erreur: Étudiant non trouvé.</div>`;
+            }
+
+            const tabs = [
+                { id: 'notes', label: 'Notes', icon: 'clipboard' },
+                { id: 'presences', label: 'Présences', icon: 'calendar' },
+                { id: 'projets', label: 'Projets', icon: 'star' },
+                { id: 'competences', label: 'Compétences', icon: 'checkCircle' }
+            ];
+
+            const renderTabContent = () => {
+                switch (appState.activeProfileTab) {
+                    case 'notes':
+                        const avg = calculateGeneralAverage(student.notes);
+                        const avgColorClass = getGradeColor(avg).replace('bg-', 'bg-');
+                        return `
+                            <h3 class="text-xl font-semibold mb-3">Notes par Matière</h3>
+                            <div class="p-3 mb-4 rounded-xl shadow-sm border ${avgColorClass.replace('text-', 'text-')}" style="background-color: ${avgColorClass.replace('text-', 'bg-').split('bg-')[1].replace('-600', '-100')}">
+                                Moyenne Générale : <span class="font-bold text-lg">${avg}/20</span>
+                            </div>
+                            <ul class="space-y-2">
+                                ${student.notes.map(n => `
+                                    <li class="flex justify-between items-center p-3 bg-gray-50 rounded-lg">
+                                        <span class="font-medium">${n.matiere}</span>
+                                        <div class="flex items-center space-x-2">
+                                            <span class="text-xs text-gray-500">Coef. ${n.coef}</span>
+                                            <span class="font-bold px-2 py-0.5 rounded-full ${getGradeColor(n.note)}">${n.note}/20</span>
+                                        </div>
+                                    </li>
+                                `).join('')}
+                            </ul>
+                        `;
+                    case 'presences':
+                        const presenceClass = getPresenceColor(student.presenceRate).replace('bg-', 'bg-');
+                        return `
+                            <h3 class="text-xl font-semibold mb-4">Historique de Présence</h3>
+                            <div class="p-4 mb-4 rounded-xl shadow-sm border ${presenceClass.replace('text-', 'text-')}" style="background-color: ${presenceClass.replace('text-', 'bg-').split('bg-')[1].replace('-600', '-100')}">
+                                Taux de Présence : <span class="font-bold text-lg">${student.presenceRate}%</span>
+                            </div>
+                            <div class="space-y-3">
+                                <div class="p-3 bg-red-50 rounded-lg flex justify-between items-center">
+                                    <span class="text-sm font-medium text-red-700">Absences justifiées/injustifiées</span>
+                                    <span class="text-lg font-bold text-red-700">${student.absences}</span>
+                                </div>
+                                <div class="p-3 bg-yellow-50 rounded-lg flex justify-between items-center">
+                                    <span class="text-sm font-medium text-yellow-700">Retards</span>
+                                    <span class="text-lg font-bold text-yellow-700">${student.retards}</span>
+                                </div>
+                                <p class="text-sm text-gray-500 pt-2">Historique détaillé (non simulé) : Voir les 15 dernières entrées...</p>
+                            </div>
+                        `;
+                    case 'projets':
+                        return `
+                            <h3 class="text-xl font-semibold mb-3">Projets Réalisés</h3>
+                            <ul class="space-y-4">
+                                ${student.projets.map(p => `
+                                    <li class="p-4 bg-gray-50 rounded-xl border border-gray-200">
+                                        <div class="flex justify-between items-start">
+                                            <h4 class="font-bold text-lg text-blue-600">${p.titre}</h4>
+                                            ${p.note ? `<span class="font-bold text-lg px-2 py-1 rounded-full ${getGradeColor(p.note)}">${p.note}/20</span>` : ''}
+                                        </div>
+                                        <p class="text-sm text-gray-600 mt-2">${p.description}</p>
+                                    </li>
+                                `).join('')}
+                            </ul>
+                        `;
+                    case 'competences':
+                        return `
+                            <h3 class="text-xl font-semibold mb-4">Compétences Clés</h3>
+                            <ul class="space-y-4">
+                                ${student.competences.map(c => `
+                                    <li>
+                                        <div class="flex justify-between mb-1">
+                                            <span class="text-sm font-medium text-gray-700">${c.name}</span>
+                                            <span class="text-sm font-medium text-blue-600">${c.level}%</span>
+                                        </div>
+                                        <div class="w-full bg-gray-200 rounded-full h-2.5">
+                                            <div class="progress-bar-fill bg-blue-600 h-2.5 rounded-full" style="width: ${c.level}%"></div>
+                                        </div>
+                                    </li>
+                                `).join('')}
+                            </ul>
+                        `;
+                    default:
+                        return '';
+                }
+            };
+
+            return `
+                <div class="app-screen bg-gray-50">
+                    <!-- En-tête avec bouton retour -->
+                    <header class="sticky top-0 bg-white p-4 border-b border-gray-200 z-20 shadow-sm flex items-center">
+                        <button onclick="updateState({ view: 'list', selectedStudentId: null, activeProfileTab: 'notes' })" 
+                                class="p-2 -ml-2 text-gray-600 hover:text-blue-500 transition duration-150">
+                            ${getIcon('chevronLeft', 'w-6 h-6')}
+                        </button>
+                        <h1 class="text-xl font-semibold ml-2 text-gray-800">Profil Étudiant</h1>
+                    </header>
+                    
+                    <!-- Section Profil & Infos Perso -->
+                    <div class="p-4 bg-white shadow-md mb-4">
+                        <div class="flex items-center space-x-4 mb-4">
+                            <img src="${student.photoUrl}" onerror="this.onerror=null; this.src='https://placehold.co/80x80/3498db/ffffff?text=${student.prenom[0]}${student.nom[0]}';" 
+                                 class="w-20 h-20 rounded-full object-cover border-4 border-blue-100">
+                            <div>
+                                <h2 class="text-2xl font-bold text-gray-800">${student.prenom} ${student.nom}</h2>
+                                <p class="text-sm text-gray-500">${student.email}</p>
+                            </div>
+                        </div>
+
+                        <!-- Informations clés -->
+                        <div class="grid grid-cols-2 gap-3 text-sm text-gray-600">
+                            <div class="p-2 bg-gray-100 rounded-lg"><strong>Groupe :</strong> ${student.groupe}</div>
+                            <div class="p-2 bg-gray-100 rounded-lg"><strong>Moyenne :</strong> <span class="${getGradeColor(student.moyenne)} font-bold">${student.moyenne}</span></div>
+                            <div class="p-2 bg-gray-100 rounded-lg"><strong>Présence :</strong> <span class="${getPresenceColor(student.presenceRate)} font-bold">${student.presenceRate}%</span></div>
+                            <div class="p-2 bg-gray-100 rounded-lg"><strong>ID Utilisateur :</strong> ${student.id}</div>
+                        </div>
+                    </div>
+
+                    <!-- Onglets de Navigation -->
+                    <nav class="sticky top-[73px] bg-white border-b border-gray-200 z-10 shadow-sm flex justify-around">
+                        ${tabs.map(tab => `
+                            <button onclick="handleTabChange('${tab.id}')" 
+                                    class="flex-1 text-center py-3 text-sm font-medium transition duration-150 ${appState.activeProfileTab === tab.id ? 'tab-active' : 'text-gray-500 hover:text-gray-700'}">
+                                ${tab.label}
+                            </button>
+                        `).join('')}
+                    </nav>
+
+                    <!-- Contenu de l'Onglet -->
+                    <div class="p-4">
+                        <!-- Section IA (Recommandations) - Affichée au-dessus du contenu de l'onglet -->
+                        ${student.recommandations.length > 0 ? `
+                            <div class="bg-blue-50 border-l-4 border-blue-500 p-4 rounded-lg mb-6 shadow-inner">
+                                <h3 class="flex items-center text-blue-800 font-bold mb-2">
+                                    ${getIcon('star', 'w-5 h-5 mr-2 fill-blue-500 text-blue-500')} Recommandations IA
+                                </h3>
+                                <ul class="text-sm text-blue-700 space-y-2">
+                                    ${student.recommandations.map(rec => `
+                                        <li class="flex items-start">
+                                            <span class="mr-2 text-blue-500 font-bold">•</span>
+                                            <span>${rec}</span>
+                                        </li>
+                                    `).join('')}
+                                </ul>
+                            </div>
+                        ` : ''}
+
+                        ${renderTabContent()}
+                    </div>
+                </div>
+            `;
+        }
+
+
+        // --- Fonction de Rendu Principale ---
+
+        function renderApp() {
+            if (appState.isLoading) {
+                appContainer.innerHTML = `<div class="app-screen flex justify-center items-center"><div class="loader"></div></div>`;
+                return;
+            }
+
+            let html = '';
+            switch (appState.view) {
+                case 'login':
+                    html = renderLogin();
+                    break;
+                case 'list':
+                    html = renderList();
+                    break;
+                case 'profile':
+                    html = renderProfile();
+                    break;
+                default:
+                    html = renderLogin();
+            }
+
+            appContainer.innerHTML = html;
+            
+            // Attacher les événements après le rendu
+            if (appState.view === 'login') {
+                document.getElementById('login-form').addEventListener('submit', handleLogin);
+            }
+        }
+
+
+        // --- Initialisation Firebase & Démarrage de l'App ---
+
+        async function initApp() {
+            try {
+                const { initializeApp, getAuth, signInWithCustomToken, signInAnonymously, setLogLevel } = window.firebaseDependencies;
+                const { firebaseConfig, initialAuthToken } = window.firebaseVars;
+                
+                // setLogLevel('debug'); // Décommenter pour le débogage Firebase
+
+                const app = initializeApp(firebaseConfig);
+                const auth = getAuth(app);
+                
+                // Connexion anonyme ou via jeton initial
+                if (initialAuthToken) {
+                    await signInWithCustomToken(auth, initialAuthToken);
+                } else {
+                    await signInAnonymously(auth);
+                }
+
+                // Simuler le chargement des données (remplacé par une attente de l'auth réelle)
+                // Dans une vraie application, on utiliserait onAuthStateChanged pour gérer l'état utilisateur
+                
+                // Simulation d'une redirection après le chargement initial si déjà authentifié
+                updateState({ 
+                    isLoading: false, 
+                    view: appState.isAuthenticated ? 'list' : 'login' // Laisse l'utilisateur sur l'écran de connexion par défaut
+                });
+
+                console.log("Firebase Initialisation réussie.");
+
+            } catch (error) {
+                console.error("Erreur lors de l'initialisation de Firebase/Auth :", error);
+                // Si l'initialisation échoue, on affiche quand même l'écran de connexion
+                updateState({ isLoading: false, view: 'login' });
+            }
+        }
+
+        // Lancer l'initialisation au chargement de la fenêtre
+        window.onload = () => {
+            initApp();
+        };
+
+    </script>
+</body>
+</html>
